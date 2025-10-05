@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Student Budget Planner</title>
+	<script src="https://cdn.tailwindcss.com"></script>
+	<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800">
+	<div class="max-w-5xl mx-auto p-6">
+		<header class="mb-6">
+			<h1 class="text-3xl font-bold flex items-center gap-2">💸 AI-Powered Financial Planning for Students</h1>
+			<p class="text-slate-600">Train models and get a recommended monthly budget with ML.</p>
+		</header>
+
+		<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+			<section class="md:col-span-1 bg-white rounded-lg shadow p-4">
+				<h2 class="text-lg font-semibold mb-3">Train Models</h2>
+				<label class="block text-sm mb-1">Quick Training</label>
+				<select id="quick" class="w-full border rounded p-2 mb-3">
+					<option value="true" selected>True</option>
+					<option value="false">False</option>
+				</select>
+				<button id="trainBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded py-2">Train</button>
+				<pre id="trainOut" class="text-xs mt-3 bg-slate-100 p-2 rounded h-40 overflow-auto"></pre>
+			</section>
+
+			<section class="md:col-span-2 bg-white rounded-lg shadow p-4">
+				<h2 class="text-lg font-semibold mb-3">Recommendation Inputs</h2>
+				<div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+					<div><label class="block text-sm">Monthly Income</label><input id="monthly_income" type="number" value="1000" step="50" class="w-full border rounded p-2"></div>
+					<div><label class="block text-sm">Part-time Job</label><select id="part_time_job" class="w-full border rounded p-2"><option value="1">Yes</option><option value="0">No</option></select></div>
+					<div><label class="block text-sm">Scholarship</label><select id="scholarship" class="w-full border rounded p-2"><option value="0">No</option><option value="1">Yes</option></select></div>
+					<div><label class="block text-sm">Age</label><input id="age" type="number" value="21" class="w-full border rounded p-2"></div>
+					<div><label class="block text-sm">City Tier</label><select id="city_tier" class="w-full border rounded p-2"><option>1</option><option>2</option><option>3</option></select></div>
+					<div><label class="block text-sm">Roommates</label><select id="roommates" class="w-full border rounded p-2"><option>1</option><option>0</option><option>2</option><option>3</option></select></div>
+					<div><label class="block text-sm">Month Index</label><input id="month_index" type="number" value="1" min="1" max="12" class="w-full border rounded p-2"></div>
+					<div><label class="block text-sm">Savings Rate</label><input id="savings_rate" type="number" value="0.1" step="0.01" min="0" max="0.5" class="w-full border rounded p-2"></div>
+					<div><label class="block text-sm">Min Buffer</label><input id="min_buffer" type="number" value="50" step="10" min="0" class="w-full border rounded p-2"></div>
+				</div>
+				<div class="mt-3 flex gap-3">
+					<button id="recBtn" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded px-4 py-2">Recommend</button>
+					<button id="downloadBtn" class="bg-slate-200 hover:bg-slate-300 text-slate-800 rounded px-4 py-2" disabled>Download CSV</button>
+				</div>
+			</section>
+		</div>
+
+		<section class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+			<div class="bg-white rounded-lg shadow p-4">
+				<h3 class="font-semibold mb-2">Budget by Category</h3>
+				<canvas id="recChart" height="160"></canvas>
+			</div>
+			<div class="bg-white rounded-lg shadow p-4">
+				<h3 class="font-semibold mb-2">Table</h3>
+				<table class="w-full text-sm">
+					<thead><tr class="text-left"><th class="py-1">Category</th><th class="py-1 text-right">Amount ($)</th></tr></thead>
+					<tbody id="recBody"></tbody>
+				</table>
+			</div>
+		</section>
+	</div>
+
+	<script>
+	const apiBase = location.origin.replace(/\/$/, '');
+	let recData = [];
+	let chart;
+
+	function makeCSV(rows) {
+		const head = ['category','amount'];
+		const lines = [head.join(',')].concat(rows.map(r => `${r.category},${r.amount}`));
+		return lines.join('\n');
+	}
+
+	document.getElementById('trainBtn').addEventListener('click', async () => {
+		document.getElementById('trainOut').textContent = 'Training...';
+		const quick = document.getElementById('quick').value === 'true';
+		try {
+			const res = await fetch(`${apiBase}/train`, {
+				method: 'POST', headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ quick })
+			});
+			document.getElementById('trainOut').textContent = JSON.stringify(await res.json(), null, 2);
+		} catch (e) {
+			document.getElementById('trainOut').textContent = 'Error: ' + e;
+		}
+	});
+
+	document.getElementById('recBtn').addEventListener('click', async () => {
+		const payload = {
+			monthly_income: parseFloat(document.getElementById('monthly_income').value),
+			part_time_job: parseInt(document.getElementById('part_time_job').value),
+			scholarship: parseInt(document.getElementById('scholarship').value),
+			age: parseInt(document.getElementById('age').value),
+			city_tier: parseInt(document.getElementById('city_tier').value),
+			roommates: parseInt(document.getElementById('roommates').value),
+			month_index: parseInt(document.getElementById('month_index').value),
+			savings_rate: parseFloat(document.getElementById('savings_rate').value),
+			min_buffer: parseFloat(document.getElementById('min_buffer').value)
+		};
+		try {
+			const res = await fetch(`${apiBase}/recommend`, {
+				method: 'POST', headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(payload)
+			});
+			const data = await res.json();
+			const recs = data.recommendations || {};
+			recData = Object.entries(recs).map(([category, amount]) => ({ category, amount })).sort((a,b)=>b.amount-a.amount);
+
+			// table
+			const tbody = document.getElementById('recBody');
+			tbody.innerHTML = '';
+			recData.forEach(r => {
+				const tr = document.createElement('tr');
+				tr.innerHTML = `<td class="py-1">${r.category}</td><td class="py-1 text-right">${r.amount.toFixed(2)}</td>`;
+				tbody.appendChild(tr);
+			});
+
+			// chart
+			const ctx = document.getElementById('recChart').getContext('2d');
+			if (chart) chart.destroy();
+			chart = new Chart(ctx, {
+				type: 'bar',
+				data: { labels: recData.map(r => r.category), datasets: [{ label: 'Amount ($)', data: recData.map(r => r.amount), backgroundColor: '#4f46e5' }] },
+				options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+			});
+
+			// enable download
+			const btn = document.getElementById('downloadBtn');
+			btn.disabled = false;
+			btn.onclick = () => {
+				const csv = makeCSV(recData);
+				const blob = new Blob([csv], { type: 'text/csv' });
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement('a'); a.href = url; a.download = 'budget_recommendation.csv'; a.click();
+				URL.revokeObjectURL(url);
+			};
+		} catch (e) {
+			alert('Error: ' + e);
+		}
+	});
+	</script>
+</body>
+</html>
